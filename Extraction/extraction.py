@@ -2,10 +2,25 @@
 import re, io
 from dataclasses import dataclass
 from typing import List
-import pymupdf
-import docx
-from PIL import Image
-import pytesseract
+try:
+    import pymupdf
+except ImportError:
+    try:
+        import fitz as pymupdf
+    except ImportError:
+        pymupdf = None
+
+try:
+    import docx
+except ImportError:
+    docx = None
+
+try:
+    from PIL import Image
+    import pytesseract
+except ImportError:
+    Image = None
+    pytesseract = None
 
 @dataclass
 class TextBlock:
@@ -16,6 +31,8 @@ class TextBlock:
     style: str = ""
 
 def extract_pdf(path: str, ocr_fallback: bool = True) -> List[TextBlock]:
+    if pymupdf is None:
+        raise ImportError("PyMuPDF (fitz) is required for PDF extraction. Run `pip install PyMuPDF`.")
     doc = pymupdf.open(path)
     blocks, para_idx = [], 0
     for page_num, page in enumerate(doc, start=1):
@@ -23,7 +40,7 @@ def extract_pdf(path: str, ocr_fallback: bool = True) -> List[TextBlock]:
         raw.sort(key=lambda b: (round(b[1], 1), round(b[0], 1)))  # reading order
         found_text = any(b[4].strip() for b in raw)
 
-        if not found_text and ocr_fallback:            # scanned page
+        if not found_text and ocr_fallback and pytesseract is not None and Image is not None:  # scanned page
             pix = page.get_pixmap(dpi=300)
             img = Image.open(io.BytesIO(pix.tobytes("png")))
             ocr_text = pytesseract.image_to_string(img).strip()
@@ -41,6 +58,8 @@ def extract_pdf(path: str, ocr_fallback: bool = True) -> List[TextBlock]:
     return blocks
 
 def extract_docx(path: str) -> List[TextBlock]:
+    if docx is None:
+        raise ImportError("python-docx is required for DOCX extraction. Run `pip install python-docx`.")
     d = docx.Document(path)
     blocks = []
     for i, para in enumerate(d.paragraphs):

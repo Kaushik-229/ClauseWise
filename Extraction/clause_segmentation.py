@@ -1,10 +1,22 @@
-# clause_segmentation.py
 import re
-import spacy
 from dataclasses import dataclass, field
 from typing import List, Optional
+try:
+    import spacy
+    try:
+        nlp = spacy.load("en_core_web_sm")
+    except Exception:
+        nlp = None
+except ImportError:
+    nlp = None
 
-nlp = spacy.load("en_core_web_sm")
+def _split_sentences(text: str) -> List[str]:
+    if nlp is not None:
+        try:
+            return [s.text.strip() for s in nlp(text).sents]
+        except Exception:
+            pass
+    return [s.strip() for s in re.split(r'(?<=[.!?])\s+', text) if s.strip()]
 
 HEADER_PATTERNS = [
     re.compile(r'^\s*(\d+(\.\d+)*)[\.\)]\s+.+'),                 # 1.   1.1)   2.3.1.
@@ -40,7 +52,7 @@ def segment_clauses(blocks) -> List[Clause]:
             clauses.append(Clause(
                 id=clause_id, header=current_header, text=text,
                 start_para=current_start, end_para=end_para,
-                sentences=[s.text.strip() for s in nlp(text).sents],
+                sentences=_split_sentences(text),
             ))
         current_lines, current_header = [], None
 
