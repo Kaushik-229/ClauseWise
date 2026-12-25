@@ -1,134 +1,117 @@
 # ClauseWise
- 
-**Legal Contract Summarizer with Clause-Level Impact Analysis**
- 
-ClauseWise is an NLP system that takes a legal contract (PDF/DOCX), breaks it down clause by clause, classifies each clause by type, summarizes it in plain English, and explains the potential risk or effect it has on the signing party — making dense legal documents accessible to non-experts.
- 
----
- 
-## Problem Statement
- 
-Legal contracts are long, dense, and written in language most people can't easily parse. A single unfavorable clause — like an uncapped liability term or a one-sided termination condition — can have serious consequences, but it's easy to miss buried in pages of legal text. ClauseWise automates the first pass of contract review: identifying what each clause says, what it means in plain terms, and how risky it is.
- 
----
- 
+
+**Legal contract summarizer with clause-level risk analysis**
+
+ClauseWise reads a PDF or DOCX contract, splits it into clauses, classifies each one, explains it in plain English and flags its risk. It is meant for a first pass over a contract and is not legal advice.
+
 ## Features
- 
-- **Clause segmentation** — splits a raw contract into individual clauses
-- **Clause classification** — tags each clause by type (indemnity, termination, liability, confidentiality, etc.)
-- **Plain-English summarization** — condenses legal language into a 1–2 sentence summary
-- **Risk/effect analysis** — flags each clause as favorable / neutral / unfavorable with a plain-language explanation
-- **Entity extraction** — pulls out parties, dates, monetary values, and jurisdictions
-- **Simple web UI** — view original clause, summary, and risk tag side by side
----
- 
-## Architecture
- 
+
+- PDF and DOCX parsing, with optional OCR for scanned PDF pages
+- Clause segmentation using heading patterns, with a paragraph-level fallback
+- Clause classification with a fine-tuned LegalBERT model (40 CUAD categories)
+- Plain-English titles and summaries
+- Rule-based risk score (0–100), High/Medium/Low tag, rationale, practical effect and recommendation
+- Extraction of parties, dates, amounts and jurisdictions
+- Streamlit UI with risk filter, text search, and PDF/CSV export
+
+## Pipeline
+
 ```
-Contract (PDF/DOCX)
-        │
-        ▼
- Document Parser (PyMuPDF / docx2txt)
-        │
-        ▼
- Clause Segmentation (regex + spaCy)
-        │
-   ┌────┴─────┐
-   ▼          ▼
-Clause      NER Extraction
-Classifier  (parties, dates,
-(LegalBERT)  amounts)
-   │            │
-   ▼            ▼
-Summarization  Risk/Effect Mapper
-(T5/BART)      (rules + classifier)
-   │            │
-   └─────┬──────┘
-         ▼
-   Output UI (Streamlit/Gradio)
-   original clause | summary | risk tag | explanation
+PDF / DOCX
+    │
+Text extraction (PyMuPDF / python-docx)
+    │
+Clause segmentation (regex + spaCy)
+    │
+Classification (LegalBERT, keyword fallback)
+    │
+Summarization (T5 / OpenAI / template fallback)
+    │
+Entity extraction + rule-based risk scoring
+    │
+Streamlit UI → PDF / CSV report
 ```
- 
-The pipeline parses and segments the contract first, then runs classification and entity extraction in parallel on each clause. Their outputs feed into summarization and risk mapping respectively, and everything is merged into a single clause-level view.
- 
----
- 
-## Tech Stack
- 
-| Component | Technology |
-|---|---|
-| Clause segmentation | spaCy, regex |
-| Clause classification | LegalBERT / InLegalBERT (HuggingFace Transformers) |
-| Summarization | T5 / BART |
-| Risk/effect prediction | Rule-based templates + DistilBERT classifier |
-| Entity extraction | spaCy / Legal-NER |
-| Frontend | Streamlit / Gradio |
-| Language | Python 3.10+ |
- 
----
- 
-## Datasets
- 
-- [CUAD](https://www.atticusprojectai.org/cuad) — Contract Understanding Atticus Dataset (500+ contracts, 41 clause-type labels)
-- [LEDGAR](https://metatext.io/datasets/ledgar) — large-scale labeled contract provisions
-- BillSum / legal summarization corpora — for summarization training/evaluation
-- Custom test set — curated NDAs, rental, and employment contracts for qualitative testing
----
- 
-## Project Structure
- 
-```
-clausewise/
-├── data/                  # raw and processed datasets
-├── src/
-│   ├── parsing/           # document parsing and clause segmentation
-│   ├── classification/    # clause classifier (LegalBERT)
-│   ├── summarization/     # summarization model (T5/BART)
-│   ├── risk_mapping/      # rule templates + risk classifier
-│   └── ner/                # entity extraction
-├── app/                   # Streamlit/Gradio frontend
-├── notebooks/             # experiments and evaluation
-├── requirements.txt
-└── README.md
-```
- 
----
- 
-## Installation
- 
+
+## Setup
+
+Requires Python 3.10+.
+
 ```bash
-git clone https://github.com/<your-username>/clausewise.git
-cd clausewise
-pip install -r requirements.txt
+git clone https://github.com/Kaushik-229/ClauseWise.git
+cd ClauseWise
+python -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install streamlit pandas torch "transformers>=5,<6" spacy pymupdf python-docx reportlab
+python -m spacy download en_core_web_sm
 ```
- 
----
- 
+
+Optional packages: `pytesseract pillow` (OCR, also needs the Tesseract binary), `openai`, `rouge-score`.
+
+### Model weights
+
+The weights are too large for GitHub. Download `model.safetensors` from [Google Drive](https://drive.google.com/file/d/1Yi0H4JZ9FgtlnVaogxZXCP8Y7x0siITO/view?usp=sharing) (also on Hugging Face as `SSN134/clause_classifier_legalbert`) and place it in `ClauseClassification/Models/`.
+
+**Without this file, the app silently uses a keyword-based classifier.**
+
 ## Usage
- 
+
 ```bash
-# Run the web app
-streamlit run app/main.py
+streamlit run app.py              # web app
+python pipeline.py contract.pdf   # command line
 ```
- 
-Upload a contract (PDF/DOCX) through the UI to get a clause-by-clause breakdown with summaries and risk tags.
- 
----
- 
-## Evaluation
- 
-- **Classification**: Precision / Recall / F1 on CUAD test split
-- **Summarization**: ROUGE-1/2/L against reference summaries
-- **Risk prediction**: agreement with expert/LLM-labeled risk tags
-- **Usability**: small user study on whether non-experts can spot risky clauses using the tool
----
- 
+
+## Summarization modes
+
+Set `SUMMARIZER_PROVIDER` to choose:
+
+| Value | Behaviour |
+|---|---|
+| `auto` (default) | Tries Hugging Face, then OpenAI, then templates |
+| `huggingface` | Local model (`SUMMARIZER_MODEL`, default `t5-small`) |
+| `openai` | OpenAI API (needs `OPENAI_API_KEY`) |
+| `fallback` | Built-in templates, fully offline |
+
+**Known limitation:** Transformers 5 removed the `summarization` pipeline, so the local T5 path does not currently run. `auto` moves on to OpenAI or the templates.
+
+**Privacy:** if `openai` is installed and an API key is set, `auto` can send clause text to OpenAI.
+
+## Project structure
+
+```
+ClauseWise/
+├── app.py                  # Streamlit UI
+├── pipeline.py             # End-to-end orchestration
+├── pdf_generator.py        # PDF report
+├── test_pipeline.py        # Integration test
+├── Extraction/             # Parsing and segmentation
+├── ClauseClassification/   # Training notebook, datasets, model files
+├── summarization/          # Summaries and ROUGE evaluation
+└── risk_analysis/          # Entity extraction and risk rules
+```
+
+## Testing
+
+```bash
+python -m unittest test_pipeline.py
+```
+
+## Dataset
+
+[CUAD](https://www.atticusprojectai.org/cuad), the Contract Understanding Atticus Dataset.
+
+## Limitations
+
+- Risk scores are hand-written heuristics and have not been validated by legal experts.
+- Template summaries can state things a clause does not say, so always check the original text.
+- The app shows only the top predicted category per clause.
+
 ## Roadmap
- 
-- [ ] Baseline clause classifier on CUAD
-- [ ] Summarization fine-tuning
-- [ ] Rule-based risk mapper (v1)
-- [ ] Streamlit demo
-- [ ] Learned risk classifier (v2)
-- [ ] Multi-language contract support
----
+
+- Restore and fine-tune local summarization
+- Learned risk classifier
+- `requirements.txt`
+- Multi-language support
+
+## License
+
+MIT. See [LICENSE](LICENSE).
